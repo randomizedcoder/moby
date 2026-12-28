@@ -304,3 +304,10 @@ func (n *Network) validatedILNP() (bool, error) {
 	}
 	return false, nil
 }
+
+// ResolveILNP reports whether name exists on the network. It returns no
+// addresses: the ILNP option is not supported on Windows.
+func (n *Network) ResolveILNP(ctx context.Context, name string) ([]netip.Addr, bool) {
+	_, ok := n.ResolveName(ctx, name, types.IPv6)
+	return nil, ok
+}

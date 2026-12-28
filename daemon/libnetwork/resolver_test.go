@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"net"
+	"net/netip"
 	"sync/atomic"
 	"testing"
 
@@ -218,6 +219,10 @@ func (w tlogWriter) Write(p []byte) (int, error) {
 type noopDNSBackend struct{ DNSBackend }
 
 func (noopDNSBackend) ResolveName(_ context.Context, name string, ipType types.IPFamily) ([]net.IP, bool) {
+	return nil, false
+}
+
+func (noopDNSBackend) ResolveILNP(_ context.Context, name string) ([]netip.Addr, bool) {
 	return nil, false
 }
 

@@ -34,6 +34,11 @@ type DNSBackend interface {
 	// true if the name exists in docker domain, even if there are no addresses of
 	// the required type. Such queries shouldn't be forwarded to external nameservers.
 	ResolveName(ctx context.Context, name string, ipType types.IPFamily) ([]net.IP, bool)
+	// ResolveILNP returns the IPv6 addresses to derive ILNP records from. The
+	// second return value is true if the name exists in docker domain. The
+	// addresses are empty if the first network that has the name does not
+	// publish ILNP records, or has no IPv6 address for it.
+	ResolveILNP(ctx context.Context, name string) ([]netip.Addr, bool)
 	// ResolveIP returns the service name for the passed in IP. IP is in reverse dotted
 	// notation; the format used for DNS PTR records
 	ResolveIP(ctx context.Context, name string) string
@@ -269,6 +274,29 @@ func (r *Resolver) filterExtServers(extDNS []extDNSEntry) []extDNSEntry {
 	return result
 }
 
+// replySizeLimit returns the size limit, in bytes, of a reply to query on w:
+// the one the client negotiated.
+func replySizeLimit(w dns.ResponseWriter, query *dns.Msg) int {
+	if w.LocalAddr().Network() == "tcp" {
+		return dns.MaxMsgSize
+	}
+	maxSize := dns.MinMsgSize
+	if optRR := query.IsEdns0(); optRR != nil {
+		if udpsize := int(optRR.UDPSize()); udpsize > maxSize {
+			maxSize = udpsize
+		}
+	}
+	return maxSize
+}
+
+// shuffle puts the records of a reply in a random order, so that clients
+// that use the first one spread their load.
+func shuffle[E any](s []E) {
+	rand.Shuffle(len(s), func(i, j int) { // #nosec G404 -- use of math/rand/v2 is fine for this purpose.
+		s[i], s[j] = s[j], s[i]
+	})
+}
+
 func createRespMsg(query *dns.Msg) *dns.Msg {
 	resp := &dns.Msg{}
 	resp.SetReply(query)
@@ -304,9 +332,7 @@ func (r *Resolver) handleIPQuery(ctx context.Context, query *dns.Msg, ipType typ
 	r.log(ctx).Debugf("[resolver] lookup for %s: IP %v", name, addr)
 
 	resp := createRespMsg(query)
-	rand.Shuffle(len(addr), func(i, j int) { // #nosec G404 -- use of math/rand/v2 is fine for this purpose.
-		addr[i], addr[j] = addr[j], addr[i]
-	})
+	shuffle(addr)
 	if ipType == types.IPv4 {
 		for _, ip := range addr {
 			resp.Answer = append(resp.Answer, &dns.A{
@@ -410,6 +436,8 @@ func (r *Resolver) serveDNS(w dns.ResponseWriter, query *dns.Msg) {
 		resp, err = r.handlePTRQuery(ctx, query)
 	case dns.TypeSRV:
 		resp, err = r.handleSRVQuery(ctx, query)
+	case dns.TypeNID, dns.TypeL64, dns.TypeL32, dns.TypeLP:
+		resp, err = r.handleILNPQuery(ctx, query, replySizeLimit(w, query))
 	default:
 		r.log(ctx).Debugf("[resolver] query type %s is not supported by the embedded DNS and will be forwarded to external DNS", dns.TypeToString[queryType])
 	}
@@ -441,17 +469,7 @@ func (r *Resolver) serveDNS(w dns.ResponseWriter, query *dns.Msg) {
 		// We are the authoritative DNS server for this request so it's
 		// on us to truncate the response message to the size limit
 		// negotiated by the client.
-		maxSize := dns.MinMsgSize
-		if w.LocalAddr().Network() == "tcp" {
-			maxSize = dns.MaxMsgSize
-		} else {
-			if optRR := query.IsEdns0(); optRR != nil {
-				if udpsize := int(optRR.UDPSize()); udpsize > maxSize {
-					maxSize = udpsize
-				}
-			}
-		}
-		resp.Truncate(maxSize)
+		resp.Truncate(replySizeLimit(w, query))
 		span.AddEvent("found local record", trace.WithAttributes(
 			attribute.String("libnet.resolver.resp", resp.String()),
 		))
