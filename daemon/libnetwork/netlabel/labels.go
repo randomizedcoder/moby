@@ -53,6 +53,10 @@ const (
 	// an interface's IP and MAC addresses (in milliseconds).
 	AdvertiseAddrIntervalMs = Prefix + ".advertise_addr_ms"
 
+	// ILNP makes the embedded DNS server publish NID and L64 records (RFC 6742)
+	// for the IPv6 addresses of the network's endpoints, when its value is true.
+	ILNP = Prefix + ".ilnp"
+
 	// OverlayVxlanIDList constant represents a list of VXLAN Ids as csv
 	OverlayVxlanIDList = DriverPrefix + ".overlay.vxlanid_list"
 

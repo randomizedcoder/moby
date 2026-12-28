@@ -405,6 +405,9 @@ func (n *Network) validateConfiguration() error {
 		if err := n.validateAdvertiseAddrConfig(); err != nil {
 			return err
 		}
+		if _, err := n.validatedILNP(); err != nil {
+			return err
+		}
 	} else {
 		if n.configOnly {
 			return types.ForbiddenErrorf("a configuration network cannot depend on another configuration network")

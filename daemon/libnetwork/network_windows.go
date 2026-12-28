@@ -20,6 +20,7 @@ import (
 	"github.com/moby/moby/v2/daemon/libnetwork/ipams/defaultipam"
 	"github.com/moby/moby/v2/daemon/libnetwork/ipams/windowsipam"
 	"github.com/moby/moby/v2/daemon/libnetwork/netlabel"
+	"github.com/moby/moby/v2/daemon/libnetwork/types"
 	networkSettings "github.com/moby/moby/v2/daemon/network"
 	"github.com/pkg/errors"
 )
@@ -289,4 +290,17 @@ func (n *Network) validatedAdvertiseAddrNMsgs() (*int, error) {
 
 func (n *Network) validatedAdvertiseAddrInterval() (*time.Duration, error) {
 	return nil, nil
+}
+
+// validatedILNP rejects the ILNP option when it is set to true: there is no
+// ILNP implementation for Windows.
+func (n *Network) validatedILNP() (bool, error) {
+	enabled, err := parseILNPOption(n.DriverOptions())
+	if err != nil {
+		return false, err
+	}
+	if enabled {
+		return false, types.InvalidParameterErrorf("option %s is not supported on Windows", netlabel.ILNP)
+	}
+	return false, nil
 }
