@@ -442,6 +442,33 @@ func (sb *Sandbox) ResolveService(ctx context.Context, name string) ([]*net.SRV,
 }
 
 func (sb *Sandbox) ResolveName(ctx context.Context, name string, ipType types.IPFamily) ([]net.IP, bool) {
+	ips, _, ok := sb.lookupName(ctx, name, ipType)
+	return ips, ok
+}
+
+// ResolveILNP returns the IPv6 addresses of name on the first network that
+// has the name, if that network publishes ILNP records. The search is the
+// one ResolveName makes, so both give answers from the same network.
+func (sb *Sandbox) ResolveILNP(ctx context.Context, name string) ([]netip.Addr, bool) {
+	ips, nw, ok := sb.lookupName(ctx, name, types.IPv6)
+	if !ok {
+		return nil, false
+	}
+	if !nw.ilnpEnabled() {
+		return nil, true
+	}
+	addrs := make([]netip.Addr, 0, len(ips))
+	for _, ip := range ips {
+		if addr, ok := netip.AddrFromSlice(ip); ok {
+			addrs = append(addrs, addr)
+		}
+	}
+	return addrs, true
+}
+
+// lookupName resolves name as ResolveName describes, and also returns the
+// network that had the name.
+func (sb *Sandbox) lookupName(ctx context.Context, name string, ipType types.IPFamily) ([]net.IP, *Network, bool) {
 	// Embedded server owns the docker network domain. Resolution should work
 	// for both container_name and container_name.network_name
 	// We allow '.' in service name and network name. For a name a.b.c.d the
@@ -487,18 +514,18 @@ func (sb *Sandbox) ResolveName(ctx context.Context, name string, ipType types.IP
 
 	for i := 0; i < len(reqName); i++ {
 		// First check for local container alias
-		if ip, ok := sb.resolveName(ctx, reqName[i], networkName[i], epList, true, ipType); ok {
-			return ip, true
+		if ip, nw, ok := sb.resolveName(ctx, reqName[i], networkName[i], epList, true, ipType); ok {
+			return ip, nw, true
 		}
 		// Resolve the actual container name
-		if ip, ok := sb.resolveName(ctx, reqName[i], networkName[i], epList, false, ipType); ok {
-			return ip, true
+		if ip, nw, ok := sb.resolveName(ctx, reqName[i], networkName[i], epList, false, ipType); ok {
+			return ip, nw, true
 		}
 	}
-	return nil, false
+	return nil, nil, false
 }
 
-func (sb *Sandbox) resolveName(ctx context.Context, nameOrAlias string, networkName string, epList []*Endpoint, lookupAlias bool, ipType types.IPFamily) ([]net.IP, bool) {
+func (sb *Sandbox) resolveName(ctx context.Context, nameOrAlias string, networkName string, epList []*Endpoint, lookupAlias bool, ipType types.IPFamily) ([]net.IP, *Network, bool) {
 	ctx, span := otel.Tracer("").Start(ctx, "Sandbox.resolveName", trace.WithAttributes(
 		attribute.String("libnet.resolver.name-or-alias", nameOrAlias),
 		attribute.String("libnet.network.name", networkName),
@@ -538,10 +565,10 @@ func (sb *Sandbox) resolveName(ctx context.Context, nameOrAlias string, networkN
 
 		ip, ok := nw.ResolveName(ctx, name, ipType)
 		if ok {
-			return ip, true
+			return ip, nw, true
 		}
 	}
-	return nil, false
+	return nil, nil, false
 }
 
 // hasExternalAccess returns true if any of sb's Endpoints appear to have external

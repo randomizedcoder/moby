@@ -67,3 +67,8 @@ func (n *Network) validatedAdvertiseAddrInterval() (*time.Duration, error) {
 func (n *Network) IsPruneable() bool {
 	return !network.IsPredefined(n.Name())
 }
+
+// validatedILNP returns the value of the ILNP option, false if it is not set.
+func (n *Network) validatedILNP() (bool, error) {
+	return parseILNPOption(n.DriverOptions())
+}

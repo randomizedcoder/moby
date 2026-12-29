@@ -604,6 +604,13 @@ func (c *Controller) NewNetwork(ctx context.Context, networkType, name string, i
 		}
 	}
 
+	// Check the ILNP option now that the configuration is complete, and
+	// before a request for a Swarm scoped network is redirected: Swarm
+	// validates a network with this call, and stops at the redirect.
+	if err := nw.validateILNPConfig(caps.DataScope); err != nil {
+		return nil, err
+	}
+
 	// At this point the network scope is still unknown if not set by user
 	if (caps.DataScope == scope.Global || nw.scope == scope.Swarm) &&
 		c.isSwarmNode() && !nw.dynamic {
@@ -641,6 +648,12 @@ func (c *Controller) NewNetwork(ctx context.Context, networkType, name string, i
 			nw.ipamRelease()
 		}
 	}()
+
+	// A subnet that IPAM chose from the default address pools is only
+	// known now. On an error, the pools are released above.
+	if err := nw.validateILNPPools(); err != nil {
+		return nil, err
+	}
 
 	// Note from thaJeztah to future code visitors, or "future self".
 	//
